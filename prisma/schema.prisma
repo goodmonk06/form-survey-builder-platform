@@ -14,28 +14,60 @@ model User {
   id        String   @id @default(cuid())
   email     String   @unique
   name      String?
+  avatar    String?
+  role      UserRole @default(USER)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  forms Form[]
+  forms          Form[]
+  templates      FormTemplate[]
+  formShares     FormShare[]
+  responseNotes  ResponseNote[]
+}
+
+enum UserRole {
+  USER
+  ADMIN
+  SUPER_ADMIN
 }
 
 model Form {
-  id          String   @id @default(cuid())
-  publicId    String   @unique @default(cuid())
+  id          String     @id @default(cuid())
+  publicId    String     @unique @default(cuid())
   ownerId     String
+  categoryId  String?
+  templateId  String?
+
   title       String
   description String?
   status      FormStatus @default(DRAFT)
-  configJson  Json     // List of questions, types, options, etc.
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  configJson  Json       // List of questions, types, options, etc.
 
-  owner     User       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  responses Response[]
+  // Metadata
+  tags        String[]
+  viewCount   Int        @default(0)
+  submitCount Int        @default(0)
+
+  // Timestamps
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  publishedAt DateTime?
+  archivedAt  DateTime?
+
+  // Relations
+  owner         User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  category      FormCategory?  @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  template      FormTemplate?  @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  responses     Response[]
+  versions      FormVersion[]
+  shares        FormShare[]
+  settings      FormSettings?
 
   @@index([ownerId])
   @@index([publicId])
+  @@index([categoryId])
+  @@index([status])
+  @@index([createdAt])
 }
 
 enum FormStatus {
@@ -48,10 +80,170 @@ model Response {
   formId      String
   answersJson Json     // User's answers to questions
   metaJson    Json?    // Metadata: userAgent, referer, etc.
+
+  // Response metadata
+  isStarred   Boolean  @default(false)
+  isFlagged   Boolean  @default(false)
+  score       Int?     // Optional calculated score for quizzes
+
   submittedAt DateTime @default(now())
+
+  form  Form           @relation(fields: [formId], references: [id], onDelete: Cascade)
+  notes ResponseNote[]
+
+  @@index([formId])
+  @@index([submittedAt])
+  @@index([isStarred])
+  @@index([isFlagged])
+}
+
+model FormCategory {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  description String?
+  icon        String?
+  color       String?
+  parentId    String?
+  sortOrder   Int      @default(0)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  parent   FormCategory?  @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children FormCategory[] @relation("CategoryHierarchy")
+  forms    Form[]
+
+  @@index([parentId])
+  @@index([slug])
+}
+
+model FormTemplate {
+  id          String   @id @default(cuid())
+  creatorId   String
+  name        String
+  description String?
+  category    String   // customer-feedback, event-registration, quiz, etc.
+
+  configJson  Json     // Template form configuration
+  previewUrl  String?
+  thumbnail   String?
+
+  isPublic    Boolean  @default(false)
+  isFeatured  Boolean  @default(false)
+  useCount    Int      @default(0)
+
+  tags        String[]
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  creator User   @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  forms   Form[]
+
+  @@index([creatorId])
+  @@index([category])
+  @@index([isPublic])
+  @@index([isFeatured])
+}
+
+model FormVersion {
+  id          String   @id @default(cuid())
+  formId      String
+  versionNum  Int      // Incremental version number
+
+  title       String
+  description String?
+  configJson  Json     // Snapshot of form configuration at this version
+
+  changeLog   String?  // Description of what changed
+  createdBy   String?  // User who made the change
+
+  createdAt   DateTime @default(now())
+
+  form Form @relation(fields: [formId], references: [id], onDelete: Cascade)
+
+  @@unique([formId, versionNum])
+  @@index([formId])
+  @@index([createdAt])
+}
+
+model FormShare {
+  id         String         @id @default(cuid())
+  formId     String
+  userId     String
+  role       FormShareRole  @default(VIEWER)
+
+  invitedBy  String?
+  acceptedAt DateTime?
+
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  form Form @relation(fields: [formId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([formId, userId])
+  @@index([formId])
+  @@index([userId])
+}
+
+enum FormShareRole {
+  VIEWER
+  EDITOR
+  ADMIN
+}
+
+model FormSettings {
+  id                    String   @id @default(cuid())
+  formId                String   @unique
+
+  // Submission settings
+  allowMultipleSubmit   Boolean  @default(false)
+  requireAuth           Boolean  @default(false)
+  maxSubmissions        Int?
+  submissionDeadline    DateTime?
+
+  // Behavior settings
+  showProgressBar       Boolean  @default(false)
+  shuffleQuestions      Boolean  @default(false)
+  showResultsToUser     Boolean  @default(false)
+
+  // Notification settings
+  notifyOnSubmit        Boolean  @default(false)
+  notificationEmails    String[]
+
+  // Custom messages
+  customThankYouMessage String?
+  redirectUrl           String?
+
+  // Advanced
+  webhookUrl            String?
+  customCss             String?
+
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
 
   form Form @relation(fields: [formId], references: [id], onDelete: Cascade)
 
   @@index([formId])
-  @@index([submittedAt])
+}
+
+model ResponseNote {
+  id         String   @id @default(cuid())
+  responseId String
+  userId     String
+
+  content    String
+  isInternal Boolean  @default(true) // Internal notes not visible to respondent
+
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  response Response @relation(fields: [responseId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([responseId])
+  @@index([userId])
+  @@index([createdAt])
 }
