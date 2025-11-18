@@ -2,20 +2,8 @@ import { z } from 'zod'
 import { createTRPCRouter, publicProcedure } from '../trpc'
 import { prisma } from '@/lib/prisma'
 import { FormStatus } from '@prisma/client'
-
-// Question schema for validation
-const questionSchema = z.object({
-  id: z.string(),
-  type: z.enum(['text', 'textarea', 'radio', 'checkbox', 'select', 'rating', 'email', 'number']),
-  label: z.string(),
-  required: z.boolean().default(false),
-  options: z.array(z.string()).optional(), // For radio, checkbox, select
-  placeholder: z.string().optional(),
-})
-
-const formConfigSchema = z.object({
-  questions: z.array(questionSchema),
-})
+import { NotFoundError } from '@/lib/errors'
+import { formConfigSchema, validateQuestionOptions } from '@/lib/validation'
 
 export const formRouter = createTRPCRouter({
   // Get all forms for a user (for now, we'll use a hardcoded user)
@@ -56,8 +44,8 @@ export const formRouter = createTRPCRouter({
       })
 
       // Only return published forms for public access
-      if (form && form.status !== FormStatus.PUBLISHED) {
-        throw new Error('Form not found or not published')
+      if (!form || form.status !== FormStatus.PUBLISHED) {
+        throw new NotFoundError('Form')
       }
 
       return form

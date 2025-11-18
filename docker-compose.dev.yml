@@ -1,0 +1,27 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: formbuilder-db-dev
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: formbuilder
+      POSTGRES_PASSWORD: formbuilder_dev_password
+      POSTGRES_DB: formbuilder
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres_data_dev:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U formbuilder']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # For development, you can run the app locally with `npm run dev`
+  # This file just provides the database
+
+volumes:
+  postgres_data_dev:
+    driver: local
